@@ -11,6 +11,7 @@ Copyright (c) S. Andrew Ning. All rights reserved.
 from __future__ import print_function
 from __future__ import with_statement
 import subprocess
+import codecs
 import os
 import sys
 import shutil
@@ -65,7 +66,7 @@ def parse_date_exif(date_string):
     second = 0
 
     if len(elements) > 1:
-        time_entries = re.split('(\+|-|Z)', elements[1])  # ['HH:MM:SS', '+', 'HH:MM']
+        time_entries = re.split(r'(\+|-|Z)', elements[1])  # ['HH:MM:SS', '+', 'HH:MM']
         time = time_entries[0].split(':')  # ['HH', 'MM', 'SS']
 
         if len(time) == 3:
@@ -84,11 +85,12 @@ def parse_date_exif(date_string):
                 time_zone_hour = int(time_zone[0])
                 time_zone_min = int(time_zone[1])
 
-                # check if + or -
-                if time_entries[1] == '+':
-                    time_zone_hour *= -1
-
-                dateadd = timedelta(hours=time_zone_hour, minutes=time_zone_min)
+                # EXIF offsets are signed as a whole; convert to UTC.
+                # Preserve the existing naive datetime contract.
+                if not (0 <= time_zone_hour <= 23 and 0 <= time_zone_min <= 59):
+                    return None
+                offset = timedelta(hours=time_zone_hour, minutes=time_zone_min)
+                dateadd = -offset if time_entries[1] == '+' else offset
                 time_zone_adjust = True
 
 
@@ -201,29 +203,67 @@ class ExifTool(object):
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
-        self.process.stdin.write(b'-stay_open\nFalse\n')
-        self.process.stdin.flush()
+        # Cleanup must not hide an error already raised by execute().
+        cleanup_error = None
+        try:
+            self.process.stdin.write(b'-stay_open\nFalse\n')
+            self.process.stdin.flush()
+        except (IOError, ValueError) as error:
+            cleanup_error = error
+        finally:
+            for stream in (self.process.stdin, self.process.stdout):
+                try:
+                    stream.close()
+                except (IOError, ValueError) as error:
+                    if cleanup_error is None:
+                        cleanup_error = error
+            try:
+                try:
+                    self.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.process.terminate()
+                    try:
+                        self.process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self.process.kill()
+                        self.process.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                if cleanup_error is None:
+                    cleanup_error = error
+        if cleanup_error is not None and exc_type is None:
+            raise cleanup_error
+        return False
 
     def execute(self, *args):
         args = args + ("-execute\n",)
         self.process.stdin.write(str.join("\n", args).encode('utf-8'))
         self.process.stdin.flush()
         output = ""
+        decoder = codecs.getincrementaldecoder('utf-8')()
         fd = self.process.stdout.fileno()
         while not output.rstrip(' \t\n\r').endswith(self.sentinel):
             increment = os.read(fd, 4096)
+            if not increment:
+                raise IOError('ExifTool output closed before the ready marker')
+            decoded = decoder.decode(increment)
             if self.verbose:
-                sys.stdout.write(increment.decode('utf-8'))
-            output += increment.decode('utf-8')
+                sys.stdout.write(decoded)
+            output += decoded
         return output.rstrip(' \t\n\r')[:-len(self.sentinel)]
 
     def get_metadata(self, *args):
 
         try:
-            return json.loads(self.execute(*args))
+            result = json.loads(self.execute(*args))
         except ValueError:
-            sys.stdout.write('No files to parse or invalid data\n')
-            exit()
+            raise ValueError('ExifTool output contains invalid JSON')
+        if not isinstance(result, list) or not all(isinstance(row, dict) for row in result):
+            raise ValueError('ExifTool output: expected a list of metadata records')
+        for index, row in enumerate(result, 1):
+            source = row.get('SourceFile')
+            if not isinstance(source, str) or not source.strip() or '\x00' in source:
+                raise ValueError('ExifTool output: invalid SourceFile at record %d' % index)
+        return result
 
 
 # ---------------------------------------
@@ -315,8 +355,40 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
     num_files = len(metadata)
     print()
 
-    if test:
-        test_file_dict = {}
+    # Plan all writes before creating any directories or moving/copying.
+    # A filesystem change after preflight is still possible; this is not a transaction.
+    planned_files = {}
+    planned_directories = set()
+    seen_sources = set()
+    operations = []
+
+    def path_key(path):
+        # Resolve existing aliases so two planned paths cannot unknowingly
+        # address the same destination.
+        return os.path.normcase(os.path.realpath(path))
+
+    def preflight_directory(path):
+        current = path or os.curdir
+        while True:
+            key = path_key(current)
+            if key in planned_files or (os.path.lexists(current) and not os.path.isdir(current)):
+                raise ValueError('Destination directory is occupied by a non-directory: ' + current)
+            planned_directories.add(key)
+            parent = os.path.dirname(current)
+            if not parent or parent == current:
+                break
+            current = parent
+        # The real path also needs valid directory ancestors (including
+        # paths from an existing alias to a directory).
+        current = path_key(path)
+        while True:
+            if current in planned_files or (os.path.lexists(current) and not os.path.isdir(current)):
+                raise ValueError('Destination directory is occupied by a non-directory: ' + current)
+            planned_directories.add(current)
+            parent = os.path.dirname(current)
+            if parent == current:
+                break
+            current = parent
 
     # parse output extracting oldest relevant date
     for idx, data in enumerate(metadata):
@@ -355,6 +427,13 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
             print()
             continue
 
+        source_key = path_key(src_file)
+        if not os.path.isfile(src_file):
+            raise ValueError('Source file is missing or not a regular file: ' + src_file)
+        if source_key in seen_sources:
+            raise ValueError('Duplicate source file in metadata: ' + src_file)
+        seen_sources.add(source_key)
+
         if verbose:
             print('Date/Time: ' + str(date))
             print('Corresponding Tags: ' + ', '.join(keys))
@@ -369,8 +448,7 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
         dest_file = dest_dir
         for thedir in dirs:
             dest_file = os.path.join(dest_file, thedir)
-            if not test and not os.path.exists(dest_file):
-                os.makedirs(dest_file)
+        preflight_directory(dest_file)
 
         # rename file if necessary
         filename = os.path.basename(src_file)
@@ -398,12 +476,15 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
 
         while True:
 
-            if (not test and os.path.isfile(dest_file)) or (test and dest_file in test_file_dict.keys()):  # check for existing name
-                if test:
-                    dest_compare = test_file_dict[dest_file]
-                else:
-                    dest_compare = dest_file
-                if remove_duplicates and filecmp.cmp(src_file, dest_compare):  # check for identical files
+            key = path_key(dest_file)
+            planned = key in planned_files
+            # A preview must account for both existing destinations and earlier
+            # planned writes. Directories and symlinks are occupied names too.
+            if planned or key in planned_directories or os.path.lexists(dest_file):
+                dest_compare = planned_files[key] if planned else dest_file
+                # Equal size and timestamp alone do not prove equal contents.
+                comparable = os.path.isfile(dest_compare) and not os.path.islink(dest_compare)
+                if remove_duplicates and comparable and filecmp.cmp(src_file, dest_compare, shallow=False):
                     fileIsIdentical = True
                     if verbose:
                         print('Identical file already exists.  Duplicate will be ignored.\n')
@@ -423,19 +504,9 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
                 break
 
 
-        # finally move or copy the file
-        if test:
-            test_file_dict[dest_file] = src_file
-
-        else:
-
-            if fileIsIdentical:
-                continue  # ignore identical files
-            else:
-                if copy_files:
-                    shutil.copy2(src_file, dest_file)
-                else:
-                    shutil.move(src_file, dest_file)
+        if not fileIsIdentical:
+            planned_files[path_key(dest_file)] = src_file
+            operations.append((src_file, dest_file))
 
 
 
@@ -443,6 +514,23 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
             print()
             # sys.stdout.flush()
 
+
+    for src_file, dest_file in operations:
+        if test:
+            if verbose:
+                print('Planned destination: ' + dest_file)
+            continue
+        parent = os.path.dirname(dest_file)
+        if not os.path.isdir(parent):
+            os.makedirs(parent)
+        # Recheck at the action boundary. This does not claim atomicity
+        # against simultaneous filesystem changes by other programs.
+        if os.path.lexists(dest_file):
+            raise ValueError('Destination changed after preflight: ' + dest_file)
+        if copy_files:
+            shutil.copy2(src_file, dest_file)
+        else:
+            shutil.move(src_file, dest_file)
 
     if not verbose:
         print()

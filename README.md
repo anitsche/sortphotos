@@ -37,7 +37,7 @@ If you don't want to see details on file processing use the ``-s`` or ``--silent
 
 ## test mode
 
-If you just want to simulate what is going to happen with your command use the ``-t`` or ``--test`` flag.  No files will be moved or copied, but all the moves will be simulated showing you how the files would be reorganized/renamed.  
+If you just want to simulate what is going to happen with your command use the ``-t`` or ``--test`` flag.  No files will be moved or copied. With verbose output, `Planned destination:` shows the final proposed path after accounting for existing destination entries and earlier planned writes; byte-identical duplicates are reported as skipped. An occupied directory or symlink is treated as a name conflict. This is a snapshot of the inspected inputs, not a reservation: review the preview and recheck before copying, since files can change between runs.
 
 ## sort in directories
 By default folders are sorted by year then month, with both the month number and name.  So for example if cool_picture.jpg was taken on June 1, 2010 the resulting directory hierarchy will look like: 2010 > 06-Jun > cool_picture.jpg.  However, you can customize the sorting style almost anyway you want.  The script takes an optional argument ``-s`` or ``--sort``, which accepts a format string using the conventions described [here](https://docs.python.org/2/library/datetime.html#strftime-and-strptime-behavior).  To separate by subdirectory, just use a forward slash (even if you are on Windows).    So for example, the default sorting behavior (2010/06-Jun) is equivalent to:
@@ -194,3 +194,14 @@ Previous features that were in sortphotos.py but have not yet been reincorporate
 Copyright (c) 2013, S. Andrew Ning.  All rights reserved.
 
 All code is licensed under [The MIT License](http://opensource.org/licenses/mit-license.php).
+
+### Review safety checks (local, synthetic)
+
+Preview and execution use the same complete batch destination plan. Existing
+non-directory ancestors, missing or duplicate source files are rejected before
+creating any directories or copying/moving a file. Existing destination aliases
+are accounted for in the shared plan, and occupied targets are rechecked just
+before execution. This is a preflight check, not an atomic filesystem
+transaction: permissions, disk space and concurrent filesystem changes can
+still affect execution. ExifTool metadata must include a nonblank SourceFile
+for every record; shutdown uses bounded waits and preserves the primary error.
