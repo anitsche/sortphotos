@@ -534,6 +534,8 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
 
     if not verbose:
         print()
+    if test:
+        print("Preview only: {} planned file operation(s) out of {} metadata record(s); no files moved/copied.".format(len(operations), num_files))
 
 
 def main():

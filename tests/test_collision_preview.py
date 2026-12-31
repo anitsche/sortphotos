@@ -28,7 +28,7 @@ class CollisionPreviewTests(unittest.TestCase):
         p.write_bytes(data)
         return p
 
-    def execute(self, sources, *, dry_run, remove_duplicates=True, missing_date=False):
+    def execute(self, sources, *, dry_run, remove_duplicates=True, missing_date=False, verbose=True):
         rows = [{"SourceFile": str(s), **({} if missing_date else {"EXIF:CreateDate": "2020:06:01 12:00:00"})} for s in sources]
         class FixtureExif:
             def __init__(self, **kwargs): pass
@@ -37,8 +37,15 @@ class CollisionPreviewTests(unittest.TestCase):
             def get_metadata(self, *args): return rows
         output = io.StringIO()
         with patch.object(MOD, "ExifTool", FixtureExif), contextlib.redirect_stdout(output):
-            MOD.sortPhotos(str(self.src), str(self.dst), "%Y", None, copy_files=True, test=dry_run, remove_duplicates=remove_duplicates)
+            MOD.sortPhotos(str(self.src), str(self.dst), "%Y", None, copy_files=True, test=dry_run, remove_duplicates=remove_duplicates, verbose=verbose)
         return output.getvalue()
+
+    def test_quiet_preview_reports_planned_operations(self):
+        new = self.put("source/photo.jpg",b"new")
+        output=self.execute([new],dry_run=True,verbose=False)
+        self.assertIn("Preview only: 1 planned file operation(s) out of 1 metadata record(s); no files moved/copied.",output)
+        self.assertFalse((self.dst/"2020/photo.jpg").exists())
+        self.assertEqual(new.read_bytes(),b"new")
 
     def test_existing_different_file_preview_and_copy_agree(self):
         old = self.put("dest/2020/photo.jpg", b"AAA")
