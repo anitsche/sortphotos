@@ -66,6 +66,8 @@ def parse_date_exif(date_string):
     second = 0
 
     if len(elements) > 1:
+        if not re.fullmatch(r'\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?', elements[1]):
+            return None
         time_entries = re.split(r'(\+|-|Z)', elements[1])  # ['HH:MM:SS', '+', 'HH:MM']
         time = time_entries[0].split(':')  # ['HH', 'MM', 'SS']
 
@@ -146,6 +148,8 @@ def get_oldest_timestamp(data, additional_groups_to_ignore, additional_tags_to_i
 
             # (rare) check if multiple dates returned in a list, take the first one which is the oldest
             if isinstance(date, list):
+                if not date:
+                    continue
                 date = date[0]
 
             try:

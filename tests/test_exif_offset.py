@@ -23,5 +23,10 @@ class ExifOffsetTests(unittest.TestCase):
     def test_no_offset_preserves_local_value(self):
         self.assertEqual(MOD.parse_date_exif("2020:06:01 12:00:00"), datetime(2020,6,1,12))
 
+    def test_malformed_offset_is_not_treated_as_local(self):
+        for value in ('2020:06:01 12:00:00+05','2020:06:01 12:00:00+05:30junk','2020:06:01 12:00:00Z+00:00'):
+            self.assertIsNone(MOD.parse_date_exif(value))
+        self.assertEqual(MOD.parse_date_exif("2020:06:01 12:00"),datetime(2020,6,1,12))
+
 if __name__ == "__main__":
     unittest.main()
