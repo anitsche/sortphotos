@@ -205,3 +205,5 @@ before execution. This is a preflight check, not an atomic filesystem
 transaction: permissions, disk space and concurrent filesystem changes can
 still affect execution. ExifTool metadata must include a nonblank SourceFile
 for every record; shutdown uses bounded waits and preserves the primary error.
+
+The fork's test-mode summary also reports the counts of skipped metadata records (no valid date, hidden, identical) even when detailed progress is disabled. It does not change move/copy decisions. See the [local maintenance AP backlog](BACKLOG.md).

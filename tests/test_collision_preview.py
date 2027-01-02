@@ -96,5 +96,17 @@ class CollisionPreviewTests(unittest.TestCase):
         self.assertEqual(list((self.dst/"2020").iterdir()),[])
         self.assertTrue(new.exists())
 
+    def test_quiet_preview_explains_why_records_are_not_planned(self):
+        self.put("dest/2020/photo.jpg", b"same")
+        duplicate=self.put("source/photo.jpg",b"same")
+        hidden=self.put("source/.hidden.jpg",b"hidden")
+        new=self.put("source/new.jpg",b"new")
+        output=self.execute([duplicate,hidden,new],dry_run=True,verbose=False)
+        self.assertIn("Skipped in preview: no valid date=0; hidden=1; identical=1.",output)
+        output=self.execute([new],dry_run=True,missing_date=True,verbose=False)
+        self.assertIn("Skipped in preview: no valid date=1; hidden=0; identical=0.",output)
+        self.assertTrue(duplicate.exists() and hidden.exists() and new.exists())
+        self.assertEqual(list((self.dst/"2020").iterdir()),[self.dst/"2020/photo.jpg"])
+
 if __name__ == "__main__":
     unittest.main()

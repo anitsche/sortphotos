@@ -365,6 +365,7 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
     planned_directories = set()
     seen_sources = set()
     operations = []
+    skipped = {"no_date": 0, "hidden": 0, "identical": 0}
 
     def path_key(path):
         # Resolve existing aliases so two planned paths cannot unknowingly
@@ -419,6 +420,7 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
 
         # check if no valid date found
         if not date:
+            skipped["no_date"] += 1
             if verbose:
                 print('No valid dates were found using the specified tags.  File will remain where it is.')
                 print()
@@ -427,6 +429,7 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
 
         # ignore hidden files
         if os.path.basename(src_file).startswith('.'):
+            skipped["hidden"] += 1
             print('hidden file.  will be skipped')
             print()
             continue
@@ -508,7 +511,9 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
                 break
 
 
-        if not fileIsIdentical:
+        if fileIsIdentical:
+            skipped["identical"] += 1
+        else:
             planned_files[path_key(dest_file)] = src_file
             operations.append((src_file, dest_file))
 
@@ -540,6 +545,7 @@ def sortPhotos(src_dir, dest_dir, sort_format, rename_format, recursive=False,
         print()
     if test:
         print("Preview only: {} planned file operation(s) out of {} metadata record(s); no files moved/copied.".format(len(operations), num_files))
+        print("Skipped in preview: no valid date={no_date}; hidden={hidden}; identical={identical}.".format(**skipped))
 
 
 def main():
