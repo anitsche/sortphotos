@@ -107,16 +107,16 @@ Official documentation (reviewed 2027-01-02):
 - [digiKam import](https://docs.digikam.org/en/import_tools/advanced_import.html), [digiKam similarity](https://docs.digikam.org/en/left_sidebar/similarity_view.html), [digiKam download](https://www.digikam.org/download/)
 - [Phockup README](https://github.com/ivandokov/phockup)
 
-## Challenger gate and decision
+## Maintenance-only decision (owner, 2027-01-02)
 
-Keep this fork only as the known baseline. Prioritize a current pinned and verified ExifTool executable, plus Krokiet/Czkawka exact hash group reporting, in separate offline tests. Consider digiKam if Alex wants an interactive catalog rather than a narrowly scoped organizer. No replacement selected yet, no software installed, no vendor changes.
+DigiKam is already installed and is the primary photo-management solution. Keep SortPhotos as a stable alternative, not a proactive development or replacement project. Preserve existing behavior; prioritize license clarification, pinned dependency compatibility/security updates, the missing Windows/WSL synthetic stability check, and critical regression fixes. No new feature development unless a core workflow is demonstrably missing. Do not update the bundled ExifTool until compatibility, license and synthetic safety are verified. No software installed or vendor changes made by this review.
 
-Next synthetic comparison:
+Conditional comparison, only if a real core gap is confirmed: current pinned ExifTool + Krokiet/Czkawka are possible separate challenger tools. The following matrix is a reference for that scenario, not an active implementation plan or feature-round backlog. Windows/WSL stability of the existing fork remains the immediate outstanding test.
 1. Repeat the six-JPEG date/copy/collision/idempotence suite across Linux/WSL/native Windows, logging OS, binary version, exact digest and fixture hashes.
 2. Add generated JPEG with competing EXIF/XMP/file dates, timezone crossing midnight, missing date, corrupt data; verify nominated date precedence or explicit unknown, no silent fallback.
 3. Add generated video/HEIC where available and paired sidecar/Live Photo fixtures, report unsupported rather than assume.
 4. Add same-content different-name, re-encoded similar image, same-name different content, Unicode and case, hidden files/link directories; separately report exact duplicates vs similarity candidates. No auto-delete, no hardlink substitution.
 5. Produce only a reviewable source-to-target manifest with reasons, preview counts, exact hashes and fail-closed output collisions. Recheck before copying to separate isolated output; output bytes equal source and all original bytes remain unchanged. Repeat yields zero new operations or explicit justified behavior.
-6. Compare setup burden, supported formats, privacy/offline behavior, reproducibility, runtime and memory on the same fixtures, not a subjective score. Prefer smallest locally maintained workflow and obtain review/authorization before any actual photo-library use.
+6. If separately requested because of a verified core gap, compare setup burden, supported formats, privacy/offline behavior, reproducibility, runtime and memory on the same fixtures, not a subjective score. Obtain review/authorization before any actual photo-library use.
 
 No real photos, credential access, remote sync, uploads, changes to shared folders, installs, merge, or CI dispatch.
